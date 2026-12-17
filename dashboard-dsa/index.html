@@ -80,6 +80,11 @@ body.drag .drop { display: flex; }
 .gloss p { margin: 0 0 4px; }
 .gloss b { color: #555; font-weight: 600; }
 .gloss .gt { color: #555; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px; }
+.multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px 28px; margin-top: 6px; }
+.mini { min-width: 0; position: relative; }
+.mini.wide { grid-column: 1 / -1; }
+.mini h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.mini .chart { position: relative; }
 </style></head><body>
 <header class="top">
   <div class="ttl">
@@ -111,6 +116,10 @@ body.drag .drop { display: flex; }
 </section>
 
 <section class="grid">
+  <article class="card s12">
+    <div class="ch"><h2>Perbandingan per wilayah dan kelompok</h2><select class="sel" data-k="gn" data-kind="num" aria-label="Variabel"></select></div>
+    <div class="multi" id="multi"></div>
+  </article>
   <article class="card s6">
     <div class="ch"><h2>Distribusi</h2><select class="sel" data-k="h" data-kind="num" aria-label="Variabel"></select></div>
     <div class="chart" id="c-hist"></div><p class="note" id="n-hist"></p>
@@ -248,14 +257,20 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
   // ---------- state ----------
   let DS = null, WB = null, sel = {}, filt = {};
+  const REGION = /(wilayah|provinsi|prov\b|region|daerah|pulau|kabupaten|kota|kecamatan|kelurahan|desa|kawasan|area|zona|negara|country|state|city|lokasi|cabang|regional)/i;
   function setData(ds) {
     if (!ds.num.length) { showErr("Tidak ditemukan kolom angka. Pastikan baris pertama tabel adalah judul kolom."); return; }
     DS = ds; filt = {};
     const cat = ds.cat, num = ds.num;
     const goodCat = cat.slice().sort((a, b) => score(a) - score(b))[0];
     function score(c) { const l = ds.cols.find((x) => x.name === c).levels; return l >= 3 && l <= 12 ? l - 100 : l; }
-    const second = cat.filter((c) => c !== goodCat).sort((a, b) => ds.cols.find((x) => x.name === a).levels - ds.cols.find((x) => x.name === b).levels)[0];
-    sel = { h: num[0], bn: num[Math.min(1, num.length - 1)], bc: goodCat, sx: num[0], sy: num[Math.min(1, num.length - 1)], sc: cat.find((c) => ds.cols.find((x) => x.name === c).levels <= 6) || "", pc: goodCat, rk: num[0], c1: goodCat, c2: second };
+    const lev = (c) => ds.cols.find((x) => x.name === c).levels;
+    const regionMid = cat.filter((c) => REGION.test(c) && lev(c) >= 3 && lev(c) <= 12).sort((a, b) => lev(a) - lev(b))[0];
+    const mainCat = regionMid || goodCat;
+    const two = cat.find((c) => lev(c) === 2 && c !== mainCat);
+    const second = two || cat.filter((c) => c !== mainCat).sort((a, b) => lev(a) - lev(b))[0];
+    const colorCat = (regionMid && lev(regionMid) <= 6 ? regionMid : null) || cat.find((c) => lev(c) <= 6) || "";
+    sel = { h: num[0], bn: num[Math.min(1, num.length - 1)], bc: mainCat, gn: num[0], sx: num[0], sy: num[Math.min(1, num.length - 1)], sc: colorCat, pc: mainCat, rk: num[0], c1: mainCat, c2: second };
     const ignore = new Set(); // nilai default yang lebih masuk akal untuk data contoh
     if (ds.sample) Object.assign(sel, ds.sample);
     void ignore;
@@ -309,7 +324,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function textW(svg, strs) { const g = svg.append("g"); let m = 0; strs.forEach((s) => { m = Math.max(m, g.append("text").attr("class", "tk").text(s).node().getComputedTextLength()); }); g.remove(); return m; }
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   function empty(el, msg) { el.querySelectorAll(":scope > svg, :scope > .empty").forEach((s) => s.remove()); el.prepend(H("p", { cls: "empty" }, [msg || "Tidak ada data"])); }
-  function note(id, parts) { const p = $(id); if (p) p.replaceChildren(...parts.map((x) => (Array.isArray(x) ? H("b", null, [x[0]]) : x))); }
+  function note(id, parts) { const p = typeof id === "string" ? $(id) : id; if (p) p.replaceChildren(...parts.map((x) => (Array.isArray(x) ? H("b", null, [x[0]]) : x))); }
   function gridY(svg, y, l, r, ticks) { svg.append("g").attr("class", "ax grid").attr("transform", `translate(${l},0)`).call(d3.axisLeft(y).ticks(ticks).tickSize(-(r - l)).tickFormat(tf)).call((g) => g.select(".domain").remove()); }
 
   // ---------- narasi otomatis ----------
@@ -326,7 +341,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   const SUM = {}; // poin utama dari tiap grafik
   function summary() {
     const el = $("sum"); if (!el) return;
-    const items = ["hist", "bar", "sc", "heat", "comp", "test"].map((k) => SUM[k]).filter(Boolean);
+    const items = ["hist", "bar", "grp", "sc", "heat", "comp", "test"].map((k) => SUM[k]).filter(Boolean);
     el.replaceChildren(...items.map((t) => H("li", null, t.map((x) => (Array.isArray(x) ? H("b", null, [x[0]]) : x)))));
     $("sum-card").hidden = !items.length;
   }
@@ -496,6 +511,86 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     note("n-comp", t);
     SUM.comp = ["Komposisi " + c + ": terbanyak ", [String(f0[0])], " (" + pct(f0[1], tot) + ")."];
   }
+  // ---------- perbandingan per kelompok (semua kolom kategori) ----------
+  function multi(rows) {
+    const box = $("multi"); if (!box) return; box.replaceChildren();
+    const n = sel.gn || DS.num[0], dn = disp(n);
+    const lev = (c) => levelsOf(rows, c).length;
+    const cats = DS.cat.filter((c) => lev(c) >= 2);
+    const order = cats.filter((c) => REGION.test(c)).sort((a, b) => lev(a) - lev(b)).concat(cats.filter((c) => !REGION.test(c)).sort((a, b) => lev(a) - lev(b))).slice(0, 6);
+    if (!order.length) { box.append(H("p", { cls: "empty" }, ["Tidak ada kolom kategori untuk dibandingkan."])); return; }
+    const all = mean(vals(rows, n));
+    // grafik kelompok bertingkat: wilayah dipisah menurut kolom 2 kategori (mis. Kabupaten/Kota)
+    const reg = order.find((c) => REGION.test(c) && lev(c) >= 3 && lev(c) <= 12) || order.find((c) => lev(c) >= 3 && lev(c) <= 12);
+    const two = order.find((c) => lev(c) === 2 && c !== reg);
+    const all0 = order.map((c) => ({ type: "bar", c, wide: lev(c) > 12 }));
+    if (reg && two) all0.push({ type: "grp", c: reg, g: two, wide: true });
+    const smalls = all0.filter((i) => !i.wide), firstSmall = smalls.filter((i) => REGION.test(i.c) || lev(i.c) === 2).concat(smalls.filter((i) => !(REGION.test(i.c) || lev(i.c) === 2))), wides = all0.filter((i) => i.wide).sort((a, b) => (a.type === "grp" ? -1 : 1) - (b.type === "grp" ? -1 : 1));
+    const items = firstSmall.slice(0, 3).concat(wides, firstSmall.slice(3));
+    items.forEach((it) => { it.wrap = H("div", { cls: "mini" + (it.wide ? " wide" : "") }); it.title = H("h3"); it.ch = H("div", { cls: "chart" }); it.nt = H("p", { cls: "note" }); it.wrap.append(it.title, it.ch, it.nt); box.append(it.wrap); });
+    items.forEach((it) => {
+      const wrap = it.wrap, title = it.title, ch = it.ch, nt = it.nt;
+      if (it.type === "bar") {
+        const data = catMeans(rows, n, it.c).sort((a, b) => b.m - a.m);
+        title.textContent = "Rata-rata " + dn + " per " + it.c;
+        if (data.length > 12) { wrap.classList.add("wide"); vbars(ch, data, n, all); } else hbars(ch, data, n, all);
+        const hi = data[0], lo = data[data.length - 1];
+        if (data.length === 2) { const d0 = data[0], d1 = data[1]; note(nt, ["Rata-rata " + dn + " di ", [it.c + " " + d0.k], " (" + fv(n, d0.m) + ") lebih tinggi daripada di ", [it.c + " " + d1.k], " (" + fv(n, d1.m) + "), " + gapText(n, d0.m, d1.m) + "."]); }
+        else if (data.length > 12) { const t3 = data.slice(0, 3).map((d) => d.k + " (" + fv(n, d.m) + ")"), b3 = data.slice(-3).reverse().map((d) => d.k + " (" + fv(n, d.m) + ")"), above = data.filter((d) => d.m > all).length;
+          note(nt, ["Dari grafik ini terlihat bahwa " + it.c + " dengan rata-rata " + dn + " tertinggi adalah ", [listJoin(t3)], ", sedangkan yang terendah adalah ", [listJoin(b3)], ". Sebanyak " + above + " dari " + data.length + " " + it.c + " berada di atas rata-rata keseluruhan (" + fv(n, all) + ")."]); }
+        else { const above = data.filter((d) => d.m > all).length; note(nt, ["Rata-rata " + dn + " tertinggi ada di ", [it.c + " " + hi.k], " (" + fv(n, hi.m) + ") dan terendah di ", [it.c + " " + lo.k], " (" + fv(n, lo.m) + "), " + gapText(n, hi.m, lo.m) + ". " + above + " dari " + data.length + " " + it.c + " berada di atas rata-rata keseluruhan (" + fv(n, all) + ")."]); }
+      } else {
+        wrap.classList.add("wide");
+        title.textContent = "Rata-rata " + dn + " per " + it.c + ", dipisah menurut " + it.g;
+        const gl = levelsOf(rows, it.g), R = rows.filter((r) => r[n] != null && r[it.c] != null && r[it.g] != null);
+        const data = d3.rollups(R, (v) => v, (r) => r[it.c]).map(([k, v]) => ({ k, v: gl.map((g) => { const a = v.filter((r) => r[it.g] === g); return { g, m: a.length ? mean(a, (r) => r[n]) : null, n: a.length }; }) })).sort((a, b) => d3.descending(mean(a.v, (o) => o.m), mean(b.v, (o) => o.m)));
+        grouped(ch, data, gl, n, it.g);
+        const diffs = data.filter((d) => d.v.every((o) => o.m != null)).map((d) => ({ k: d.k, d: d.v[1].m - d.v[0].m }));
+        if (diffs.length) { const pos = diffs.filter((d) => d.d > 0).length, big = d3.greatest(diffs, (d) => Math.abs(d.d)), hiName = (d) => (d.d > 0 ? gl[1] : gl[0]);
+          const t = ["Dari grafik ini terlihat bahwa "];
+          if (pos === diffs.length || pos === 0) t.push("di semua " + it.c + ", rata-rata " + dn + " ", [it.g + " " + (pos ? gl[1] : gl[0])], " lebih tinggi daripada " + (pos ? gl[0] : gl[1]) + ". ");
+          else t.push("rata-rata " + dn + " " + gl[1] + " lebih tinggi daripada " + gl[0] + " di ", [pos + " dari " + diffs.length], " " + it.c + ". ");
+          t.push("Selisih terbesar ada di ", [it.c + " " + big.k], " (" + fv(n, Math.abs(big.d)) + ", lebih tinggi di " + hiName(big) + ").");
+          note(nt, t);
+          SUM.grp = ["Per " + it.c + ": rata-rata " + dn + " " + (pos >= diffs.length / 2 ? gl[1] : gl[0]) + " lebih tinggi di " + (pos >= diffs.length / 2 ? pos : diffs.length - pos) + " dari " + diffs.length + " " + it.c + "; selisih terbesar di ", [String(big.k)], "."];
+        }
+      }
+    });
+  }
+  function hbars(el, data, n, all) {
+    if (!data.length) return empty(el);
+    const hh = data.length * 26 + 10, { svg, w } = svgIn(el, hh), lw = Math.min(150, textW(svg, data.map((d) => clip(String(d.k), 22))) + 10), m = { l: lw, r: 56 };
+    const y = d3.scaleBand(data.map((d) => d.k), [4, hh - 4]).padding(0.25), x = d3.scaleLinear([Math.min(0, d3.min(data, (d) => d.m)), d3.max(data, (d) => d.m)], [m.l, w - m.r]).nice(), tip = tipFor(el);
+    data.forEach((d, i) => { const yy = y(d.k), bh = y.bandwidth();
+      svg.append("text").attr("class", "tk").attr("x", m.l - 8).attr("y", yy + bh / 2).attr("dy", ".35em").attr("text-anchor", "end").text(clip(String(d.k), 22));
+      svg.append("rect").attr("x", x(Math.min(0, d.m))).attr("y", yy).attr("height", bh).attr("width", Math.abs(x(d.m) - x(0))).attr("rx", 3).attr("fill", i === 0 ? INK : BLUE).on("mousemove", (ev) => tip.show(ev, String(d.k), [["Rata-rata", fv(n, d.m)], ["Jumlah", d.n]])).on("mouseleave", tip.hide);
+      svg.append("text").attr("class", "lb").attr("x", x(Math.max(0, d.m)) + 5).attr("y", yy + bh / 2).attr("dy", ".35em").text(nf(d.m)); });
+    if (isFinite(all)) svg.append("line").attr("x1", x(all)).attr("x2", x(all)).attr("y1", 0).attr("y2", hh).attr("stroke", INK).attr("stroke-dasharray", "3 3");
+  }
+  function vbars(el, data, n, all) {
+    if (!data.length) return empty(el);
+    const h0 = 300, { svg, w } = svgIn(el, 10), bl = Math.min(130, textW(svg, data.map((d) => clip(String(d.k), 20))) * 0.75 + 14), h = h0 + bl; svg.attr("viewBox", `0 0 ${w} ${h}`).attr("height", h);
+    const m = { l: 44, r: 8, t: 18, b: bl }, x = d3.scaleBand(data.map((d) => d.k), [m.l, w - m.r]).padding(0.2), y = d3.scaleLinear([Math.min(0, d3.min(data, (d) => d.m)), d3.max(data, (d) => d.m)], [h - m.b, m.t]).nice(), tip = tipFor(el);
+    gridY(svg, y, m.l, w - m.r, 5);
+    data.forEach((d, i) => { const xx = x(d.k), bw = x.bandwidth();
+      svg.append("rect").attr("x", xx).attr("width", bw).attr("y", y(Math.max(0, d.m))).attr("height", Math.abs(y(d.m) - y(0))).attr("rx", 3).attr("fill", i === 0 ? INK : i >= data.length - 3 ? "#f47230" : BLUE).on("mousemove", (ev) => tip.show(ev, String(d.k), [["Rata-rata", fv(n, d.m)], ["Jumlah", d.n]])).on("mouseleave", tip.hide);
+      svg.append("text").attr("class", "tk").attr("transform", `translate(${xx + bw / 2},${h - m.b + 6}) rotate(-50)`).attr("text-anchor", "end").attr("dy", ".35em").style("font-size", "10.5px").text(clip(String(d.k), 20)); });
+    if (isFinite(all)) { svg.append("line").attr("x1", m.l).attr("x2", w - m.r).attr("y1", y(all)).attr("y2", y(all)).attr("stroke", INK).attr("stroke-dasharray", "3 3"); svg.append("text").attr("class", "lb").attr("x", w - m.r).attr("y", y(all) - 4).attr("text-anchor", "end").text("rata-rata " + nf(all)); }
+  }
+  function grouped(el, data, gl, n, gName) {
+    if (!data.length) return empty(el);
+    const h = 300, { svg, w } = svgIn(el, h), m = { l: 44, r: 8, t: 28, b: 34 };
+    const x0 = d3.scaleBand(data.map((d) => d.k), [m.l, w - m.r]).padding(0.22), x1 = d3.scaleBand(gl, [0, x0.bandwidth()]).padding(0.08);
+    const y = d3.scaleLinear([0, d3.max(data, (d) => d3.max(d.v, (o) => o.m))], [h - m.b, m.t]).nice(), tip = tipFor(el);
+    gridY(svg, y, m.l, w - m.r, 5);
+    const maxc = Math.max(4, Math.floor(x0.step() / 6.5));
+    svg.append("g").attr("class", "ax").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x0).tickSize(0).tickFormat((t) => clip(String(t), maxc))).call((g) => g.select(".domain").remove());
+    data.forEach((d) => d.v.forEach((o, j) => { if (o.m == null) return; const xx = x0(d.k) + x1(o.g), bw = x1.bandwidth();
+      svg.append("rect").attr("x", xx).attr("width", bw).attr("y", y(o.m)).attr("height", y(0) - y(o.m)).attr("rx", 3).attr("fill", PAL[j % 6]).on("mousemove", (ev) => tip.show(ev, d.k + " · " + o.g, [["Rata-rata", fv(n, o.m)], ["Jumlah", o.n]])).on("mouseleave", tip.hide);
+      if (bw > 22) svg.append("text").attr("class", "lb").attr("x", xx + bw / 2).attr("y", y(o.m) - 4).attr("text-anchor", "middle").style("font-size", "10.5px").text(nf(o.m)); }));
+    const lg = svg.append("g").attr("transform", `translate(${m.l},10)`); let off = 0;
+    gl.forEach((g, j) => { const gg = lg.append("g").attr("transform", `translate(${off},0)`); gg.append("rect").attr("width", 10).attr("height", 10).attr("rx", 2).attr("y", -5).attr("fill", PAL[j % 6]); const t = gg.append("text").attr("class", "tk").attr("x", 14).attr("dy", ".35em").text(gName + " " + g); off += t.node().getComputedTextLength() + 30; });
+  }
   function rank(rows) {
     const tb = $("t-rank"), k = sel.rk, up = $("rk-dir").dataset.dir !== "asc";
     $("rk-h").textContent = k;
@@ -548,7 +643,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     const rows = rowsF();
     $("fcount").textContent = rows.length === DS.rows.length ? "" : F[0](rows.length) + " baris terfilter";
     for (const k in SUM) delete SUM[k];
-    [kpis, hist, bars, scatter, heat, box, comp, rank, desc, tests].forEach((f) => { try { f(rows); } catch (e) { console.error(f.name, e); } });
+    [kpis, multi, hist, bars, scatter, heat, box, comp, rank, desc, tests].forEach((f) => { try { f(rows); } catch (e) { console.error(f.name, e); } });
     try { summary(); glossary(); } catch (e) { console.error(e); }
   }
 
@@ -585,7 +680,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     DS = null; WB = null; sel = {}; filt = {};
     $("file").value = ""; $("sheet").hidden = true; $("clear").hidden = true; showErr("");
     $("ds-name").textContent = "Dashboard Data"; $("ds-meta").textContent = "Belum ada data"; $("fcount").textContent = "";
-    ["filters", "kpis", "tests", "t-rank", "t-desc", "l-sc"].forEach((id) => $(id).replaceChildren());
+    ["filters", "kpis", "tests", "t-rank", "t-desc", "l-sc", "multi"].forEach((id) => $(id).replaceChildren());
     document.querySelectorAll(".chart").forEach((c) => c.replaceChildren());
     document.querySelectorAll(".note").forEach((c) => c.replaceChildren());
     $("sum").replaceChildren(); $("gloss").replaceChildren(); $("gloss").hidden = true;
