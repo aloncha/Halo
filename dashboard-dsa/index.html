@@ -71,6 +71,15 @@ body.drag .drop { display: flex; }
 .start:hover { border-color: var(--blue); background: rgba(37,125,224,.03); color: var(--ink); }
 .start b { font-size: 18px; color: var(--ink); font-weight: 600; } .start span { font-size: 13.5px; max-width: 44ch; }
 .start[hidden], #dash[hidden], .btn[hidden] { display: none; }
+.note { line-height: 1.55; }
+.sumcard { margin: 0 0 16px; }
+.sum { margin: 4px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.6; color: #333; }
+.sum li { margin: 3px 0; }
+.sum b { color: var(--ink); font-weight: 600; }
+.gloss { margin-top: 18px; font-size: 11.5px; line-height: 1.55; color: var(--mut); }
+.gloss p { margin: 0 0 4px; }
+.gloss b { color: #555; font-weight: 600; }
+.gloss .gt { color: #555; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px; }
 </style></head><body>
 <header class="top">
   <div class="ttl">
@@ -96,6 +105,10 @@ body.drag .drop { display: flex; }
 </label>
 <div id="dash" hidden>
 <section class="kpis" id="kpis"></section>
+<section class="card sumcard" id="sum-card" hidden>
+  <div class="ch"><h2>Poin utama</h2><span class="hint">ringkasan otomatis dari grafik di bawah</span></div>
+  <ul class="sum" id="sum"></ul>
+</section>
 
 <section class="grid">
   <article class="card s6">
@@ -130,13 +143,14 @@ body.drag .drop { display: flex; }
   </article>
   <article class="card s5">
     <div class="ch"><h2>Peringkat</h2><select class="sel" data-k="rk" data-kind="num" aria-label="Variabel"></select><button class="btn ghost sm" id="rk-dir" type="button" data-dir="desc">Tertinggi</button></div>
-    <div class="tw"><table><thead><tr><th>#</th><th id="rk-l">Nama</th><th class="n" id="rk-h"></th></tr></thead><tbody id="t-rank"></tbody></table></div>
+    <div class="tw"><table><thead><tr><th>#</th><th id="rk-l">Nama</th><th class="n" id="rk-h"></th></tr></thead><tbody id="t-rank"></tbody></table></div><p class="note" id="n-rank"></p>
   </article>
   <article class="card s12">
     <div class="ch"><h2>Statistik deskriptif</h2></div>
-    <div class="tw"><table><thead><tr><th>Variabel</th><th class="n">n</th><th class="n">Rata-rata</th><th class="n">Median</th><th class="n">Simp. baku</th><th class="n">Min</th><th class="n">Maks</th><th class="n">Skewness</th></tr></thead><tbody id="t-desc"></tbody></table></div>
+    <div class="tw"><table><thead><tr><th>Variabel</th><th class="n">n</th><th class="n">Rata-rata</th><th class="n">Median</th><th class="n">Simp. baku</th><th class="n">Min</th><th class="n">Maks</th><th class="n">Skewness</th></tr></thead><tbody id="t-desc"></tbody></table></div><p class="note" id="n-desc"></p>
   </article>
 </section>
+<section class="gloss" id="gloss" hidden></section>
 </div>
 <footer class="foot">Data diproses di browser dan tidak dikirim ke mana pun. Baris pertama yang terisi dianggap judul kolom; kolom angka dan kategori dikenali otomatis.</footer>
 <div class="drop">Lepaskan file di sini</div>
@@ -298,6 +312,47 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function note(id, parts) { const p = $(id); if (p) p.replaceChildren(...parts.map((x) => (Array.isArray(x) ? H("b", null, [x[0]]) : x))); }
   function gridY(svg, y, l, r, ticks) { svg.append("g").attr("class", "ax grid").attr("transform", `translate(${l},0)`).call(d3.axisLeft(y).ticks(ticks).tickSize(-(r - l)).tickFormat(tf)).call((g) => g.select(".domain").remove()); }
 
+  // ---------- narasi otomatis ----------
+  const disp = (c) => String(c).replace(/\s*\([^)]*\)\s*/g, " ").trim() || c;
+  function unitOf(c) { const m = String(c).match(/\(([^)]{1,30})\)/); if (m) { const u = m[1].trim(); return u === "%" ? "%" : " " + u; } return /%/.test(c) ? "%" : ""; }
+  const fv = (c, v) => nf(v) + unitOf(c);
+  const pct = (a, b) => F[0]((a / b) * 100) + "%";
+  function regionCat() { const c = DS.cols.filter((x) => x.type === "cat" && x.name !== DS.label).sort((a, b) => b.levels - a.levels)[0]; return c && c.levels >= 3 ? c.name : null; }
+  function who(r) { const reg = regionCat(); const base = DS.label ? String(r[DS.label] ?? "—") : "baris ke-" + (DS.rows.indexOf(r) + 1); return reg && DS.label && r[reg] != null ? base + " (" + r[reg] + ")" : base; }
+  const unitNoun = () => (DS.label ? DS.label.toLowerCase() : "data");
+  const listJoin = (a) => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " dan " + a[a.length - 1]);
+  const skewText = (s) => (Math.abs(s) < 0.5 ? ["relatif simetris", "nilai tersebar cukup merata di sekitar rata-rata"] : s > 0 ? ["miring ke kanan", "sebagian besar nilai berada di bawah rata-rata dan hanya sedikit yang sangat tinggi"] : ["miring ke kiri", "sebagian besar nilai berada di atas rata-rata dan hanya sedikit yang sangat rendah"]);
+  function gapText(c, hi, lo) { const d = hi - lo; let t = "selisih " + fv(c, d); if (lo > 0 && hi / lo >= 1.5) t += ", atau sekitar " + F[1](hi / lo) + " kali lipat"; return t; }
+  const SUM = {}; // poin utama dari tiap grafik
+  function summary() {
+    const el = $("sum"); if (!el) return;
+    const items = ["hist", "bar", "sc", "heat", "comp", "test"].map((k) => SUM[k]).filter(Boolean);
+    el.replaceChildren(...items.map((t) => H("li", null, t.map((x) => (Array.isArray(x) ? H("b", null, [x[0]]) : x)))));
+    $("sum-card").hidden = !items.length;
+  }
+  const GLOSS = {
+    IPM: "Indeks Pembangunan Manusia", UHH: "Umur Harapan Hidup saat lahir", AHH: "Angka Harapan Hidup", RLS: "Rata-rata Lama Sekolah", HLS: "Harapan Lama Sekolah",
+    TPT: "Tingkat Pengangguran Terbuka", TPAK: "Tingkat Partisipasi Angkatan Kerja", PDRB: "Produk Domestik Regional Bruto", ADHB: "Atas Dasar Harga Berlaku", ADHK: "Atas Dasar Harga Konstan",
+    IPG: "Indeks Pembangunan Gender", IDG: "Indeks Pemberdayaan Gender", P0: "Persentase penduduk miskin", P1: "Indeks Kedalaman Kemiskinan", P2: "Indeks Keparahan Kemiskinan", GK: "Garis Kemiskinan",
+    APK: "Angka Partisipasi Kasar", APM: "Angka Partisipasi Murni", APS: "Angka Partisipasi Sekolah", AMH: "Angka Melek Huruf", AKB: "Angka Kematian Bayi", AKI: "Angka Kematian Ibu",
+    NTP: "Nilai Tukar Petani", IHK: "Indeks Harga Konsumen", PAD: "Pendapatan Asli Daerah", APBD: "Anggaran Pendapatan dan Belanja Daerah", DAU: "Dana Alokasi Umum", IDM: "Indeks Desa Membangun",
+    UMP: "Upah Minimum Provinsi", UMK: "Upah Minimum Kabupaten/Kota", UMR: "Upah Minimum Regional", RT: "Rumah Tangga", KK: "Kepala Keluarga", BPS: "Badan Pusat Statistik", SP2020: "Sensus Penduduk 2020",
+    GDP: "Gross Domestic Product (produk domestik bruto)", GNI: "Gross National Income", PPP: "Purchasing Power Parity (paritas daya beli)", BMI: "Body Mass Index (indeks massa tubuh)", IPK: "Indeks Prestasi Kumulatif",
+    AQI: "Air Quality Index (indeks kualitas udara)", "PM2.5": "Partikel debu berukuran ≤ 2,5 mikrometer", PM10: "Partikel debu berukuran ≤ 10 mikrometer", CO2: "Karbon dioksida", kWh: "kilowatt-jam", pH: "Derajat keasaman",
+    Rp: "Rupiah", USD: "Dolar Amerika Serikat", IDR: "Rupiah", YoY: "Year on Year (dibanding tahun sebelumnya)", KPI: "Key Performance Indicator", ROI: "Return on Investment",
+  };
+  const STATG = [["n", "jumlah data"], ["r", "koefisien korelasi Pearson (−1 sampai 1)"], ["p", "p-value; p < 0,05 berarti signifikan"], ["H0", "hipotesis nol"], ["Q1/Q3", "kuartil 1 dan 3 (25% dan 75% data)"], ["IQR", "rentang antarkuartil (Q3 − Q1)"], ["JB", "statistik Jarque–Bera (uji normalitas)"], ["F", "statistik uji ANOVA"], ["t", "statistik uji t"], ["χ²", "chi-square"], ["Cramér's V", "kekuatan asosiasi dua kategori (0–1)"], ["Simp. baku", "simpangan baku"]];
+  function glossary() {
+    const el = $("gloss"); if (!el) return;
+    const found = new Map();
+    DS.cols.forEach((c) => (String(c.name).match(/[A-Za-z][A-Za-z0-9.]*/g) || []).forEach((t) => { t = t.replace(/\.$/, ""); const k = GLOSS[t] ? t : t === t.toUpperCase() && GLOSS[t.toUpperCase()] ? t.toUpperCase() : null; if (k && (t === t.toUpperCase() || k === t) && t.length >= 2) found.set(k, GLOSS[k]); }));
+    const part = (arr) => arr.map(([k, v], i) => [H("b", null, [k]), " = " + v + (i < arr.length - 1 ? "; " : ".")]).flat();
+    const kids = [];
+    if (found.size) kids.push(H("p", null, [H("span", { cls: "gt" }, ["Singkatan: "]), ...part(Array.from(found))]));
+    kids.push(H("p", null, [H("span", { cls: "gt" }, ["Istilah statistik: "]), ...part(STATG)]));
+    el.replaceChildren(...kids); el.hidden = false;
+  }
+
   function kpis(rows) {
     const box = $("kpis"); box.replaceChildren();
     const card = (lab, val, sub) => H("div", { cls: "kpi" }, [H("p", { cls: "kl" }, [lab]), H("p", { cls: "kv" }, [val]), H("p", { cls: "ks" }, [sub])]);
@@ -320,13 +375,15 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     const mu = mean(a), md = d3.median(a);
     [[mu, null, "rata-rata"], [md, "4 3", "median"]].forEach(([v, dash, t], i) => { svg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", 16).attr("y2", h - m.b).attr("stroke", INK).attr("stroke-width", 1.5).attr("stroke-dasharray", dash); const right = (mu >= md) === (i === 0); svg.append("text").attr("class", "lb").attr("x", x(v) + (right ? 4 : -4)).attr("y", 12).attr("text-anchor", right ? "start" : "end").text(t + " " + nf(v)); });
     const [s] = skewKurt(a);
-    note("n-hist", [Math.abs(s) < 0.5 ? "Sebaran relatif simetris" : s > 0 ? "Miring ke kanan: sebagian kecil data bernilai sangat tinggi" : "Miring ke kiri: sebagian kecil data bernilai sangat rendah", " (skewness ", [F[2](s)], ")."]);
+    const R = rows.filter((r) => r[c] != null), rMin = d3.least(R, (r) => r[c]), rMax = d3.greatest(R, (r) => r[c]), srt = a.slice().sort(d3.ascending), q1 = d3.quantileSorted(srt, 0.25), q3 = d3.quantileSorted(srt, 0.75), top = d3.greatest(bins, (b) => b.length), sk = skewText(s), dc = disp(c);
+    note("n-hist", ["Dari data ini terlihat bahwa rata-rata ", [dc], " adalah ", [fv(c, mu)], " dengan median ", [fv(c, md)], ". Separuh data berada di kisaran ", [fv(c, q1) + " sampai " + fv(c, q3)], ". Nilai terendah ", [fv(c, rMin[c])], " ada di ", [who(rMin)], ", sedangkan nilai tertinggi ", [fv(c, rMax[c])], " ada di ", [who(rMax)], ". Kelompok paling banyak berada di rentang " + nf(top.x0) + " sampai " + nf(top.x1) + " (" + F[0](top.length) + " data, " + pct(top.length, a.length) + "). Bentuk sebarannya ", [sk[0]], " (skewness " + F[2](s) + "), artinya " + sk[1] + "."]);
+    SUM.hist = [[dc], " rata-rata " + fv(c, mu) + "; tertinggi " + fv(c, rMax[c]) + " di " + who(rMax) + ", terendah " + fv(c, rMin[c]) + " di " + who(rMin) + "."];
   }
   function catMeans(rows, n, c) { return d3.rollups(rows.filter((r) => r[n] != null && r[c] != null), (v) => ({ m: mean(v, (r) => r[n]), n: v.length, s: sd(v, (r) => r[n]) || 0, a: v.map((r) => r[n]).sort(d3.ascending) }), (r) => r[c]).map(([k, o]) => Object.assign({ k }, o)); }
   function bars(rows) {
     const el = $("c-bar"), n = sel.bn, c = sel.bc;
     if (!c) return empty(el, "Tidak ada kolom kategori");
-    let data = catMeans(rows, n, c).sort((a, b) => b.m - a.m); const more = data.length > 15; data = data.slice(0, 15);
+    let data = catMeans(rows, n, c).sort((a, b) => b.m - a.m); const full = data, more = data.length > 15; data = data.slice(0, 15);
     if (!data.length) return empty(el);
     const hh = Math.max(160, data.length * 26 + 10), { svg, w } = svgIn(el, hh), lw = Math.min(160, textW(svg, data.map((d) => clip(String(d.k), 24))) + 10), m = { l: lw, r: 56 };
     const y = d3.scaleBand(data.map((d) => d.k), [4, hh - 4]).padding(0.25), x = d3.scaleLinear([Math.min(0, d3.min(data, (d) => d.m)), d3.max(data, (d) => d.m)], [m.l, w - m.r]).nice(), tip = tipFor(el);
@@ -335,8 +392,14 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       svg.append("rect").attr("x", x(Math.min(0, d.m))).attr("y", yy).attr("height", bh).attr("width", Math.abs(x(d.m) - x(0))).attr("rx", 3).attr("fill", i === 0 ? INK : BLUE).on("mousemove", (ev) => tip.show(ev, String(d.k), [["Rata-rata", nf(d.m)], ["Jumlah", d.n]])).on("mouseleave", tip.hide);
       svg.append("text").attr("class", "lb").attr("x", x(d.m) + 5).attr("y", yy + bh / 2).attr("dy", ".35em").text(nf(d.m)); });
     const all = mean(vals(rows, n)); svg.append("line").attr("x1", x(all)).attr("x2", x(all)).attr("y1", 0).attr("y2", hh).attr("stroke", INK).attr("stroke-dasharray", "3 3");
-    const hi = data[0], lo = data[data.length - 1];
-    note("n-bar", ["Tertinggi ", [String(hi.k)], " (" + nf(hi.m) + "), terendah ", [String(lo.k)], " (" + nf(lo.m) + ")." + (more ? " Ditampilkan 15 kategori teratas." : "")]);
+    const hi = full[0], lo = full[full.length - 1], above = full.filter((d) => d.m > all).length, dn = disp(n);
+    const t = ["Dari data ini terlihat bahwa rata-rata ", [dn], " tertinggi ada di ", [c + " " + hi.k], " (" + fv(n, hi.m) + ")"];
+    if (full.length > 1) t.push(", sedangkan yang terendah ada di ", [c + " " + lo.k], " (" + fv(n, lo.m) + "), " + gapText(n, hi.m, lo.m) + ". ", [above + " dari " + full.length], " " + c + " berada di atas rata-rata keseluruhan (" + fv(n, all) + ", garis putus-putus).");
+    else t.push(".");
+    if (full.length > 2) { const second = full[1]; t.push(" Urutan kedua ditempati " + second.k + " (" + fv(n, second.m) + ")."); }
+    if (more) t.push(" Grafik hanya menampilkan 15 " + c + " dengan rata-rata tertinggi.");
+    note("n-bar", t);
+    SUM.bar = full.length > 1 ? ["Rata-rata " + dn + " tertinggi di ", [c + " " + hi.k], " (" + fv(n, hi.m) + "), terendah di ", [c + " " + lo.k], " (" + fv(n, lo.m) + ")."] : null;
   }
   function scatter(rows) {
     const el = $("c-sc"), xk = sel.sx, yk = sel.sy, ck = sel.sc, P = pairs(rows, xk, yk);
@@ -354,8 +417,17 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     svg.append("clipPath").attr("id", id).append("rect").attr("x", m.l).attr("y", m.t).attr("width", w - m.l - m.r).attr("height", h - m.t - m.b);
     svg.append("line").attr("clip-path", `url(#${id})`).attr("x1", x(d[0])).attr("x2", x(d[1])).attr("y1", y(a + b * d[0])).attr("y2", y(a + b * d[1])).attr("stroke", INK).attr("stroke-width", 2);
     void yd;
-    const r = pearson(X, Y);
-    note("n-sc", [["r = " + F[2](r)], ": hubungan " + (r < 0 ? "negatif " : "positif ") + strength(r) + ". Tiap +1 " + xk + ", " + yk + " berubah " + (b > 0 ? "+" : "") + nf(b) + "."]);
+    const r = pearson(X, Y), dx = disp(xk), dy = disp(yk);
+    const t = [];
+    if (Math.abs(r) < 0.2) t.push("Dari grafik ini tidak terlihat pola hubungan yang jelas antara ", [dx], " dan ", [dy], " (r = " + F[2](r) + ", sangat lemah). Titik-titik menyebar tanpa arah tertentu, jadi nilai " + dx + " hampir tidak bisa dipakai untuk menebak " + dy + ".");
+    else {
+      t.push("Dari grafik ini terlihat bahwa semakin tinggi ", [dx], ", ", [dy], " cenderung semakin " + (r > 0 ? "tinggi" : "rendah") + " (", ["r = " + F[2](r)], ", hubungan " + (r < 0 ? "negatif " : "positif ") + strength(r) + "). Setiap kenaikan 1" + (unitOf(xk) || " satuan") + " " + dx + " diikuti perubahan " + dy + " sekitar " + (b > 0 ? "+" : "−") + nf(Math.abs(b)) + unitOf(yk) + ". " + dx + " menjelaskan sekitar ", [F[0](r * r * 100) + "%"], " variasi " + dy + ".");
+      const res = P.map((q) => ({ q, e: q[yk] - (a + b * q[xk]) })), far = d3.greatest(res, (o) => Math.abs(o.e));
+      if (far && DS.label) t.push(" Titik yang paling jauh dari garis tren adalah ", [who(far.q)], " (" + dx + " " + fv(xk, far.q[xk]) + ", " + dy + " " + fv(yk, far.q[yk]) + "), " + (far.e > 0 ? "lebih tinggi" : "lebih rendah") + " dari perkiraan garis.");
+    }
+    if (ck && lv.length > 1) { const gm = d3.rollups(P.filter((q) => q[ck] != null), (v) => mean(v, (q) => q[yk]), (q) => q[ck]).sort((p1, p2) => p2[1] - p1[1]); t.push(" Menurut warna " + ck + ", rata-rata " + dy + " tertinggi ada di kelompok ", [String(gm[0][0])], " (" + fv(yk, gm[0][1]) + ") dan terendah di ", [String(gm[gm.length - 1][0])], " (" + fv(yk, gm[gm.length - 1][1]) + ")."); }
+    note("n-sc", t);
+    SUM.sc = xk === yk ? null : ["Hubungan ", [dx], " dengan ", [dy], Math.abs(r) < 0.2 ? " sangat lemah (r = " + F[2](r) + ")." : " " + (r < 0 ? "negatif " : "positif ") + strength(r) + " (r = " + F[2](r) + "): makin tinggi " + dx + ", makin " + (r > 0 ? "tinggi" : "rendah") + " " + dy + "."];
   }
   const DIV = d3.scaleLinear([-1, 0, 1], ["#2370cd", "#f2f2f2", "#dc3c3d"]).clamp(true);
   function heat(rows) {
@@ -369,7 +441,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       .on("mousemove", (ev, d) => tip.show(ev, d.a + " × " + d.b, [["r", F[3](d.r)]])).on("mouseleave", tip.hide);
     if (c > 30) svg.selectAll("text.v").data(cells).join("text").attr("class", "lb").attr("x", (d) => lw + d.i * c + c / 2).attr("y", (d) => d.j * c + c / 2).attr("dy", ".35em").attr("text-anchor", "middle").style("font-size", "11px").style("pointer-events", "none").attr("fill", (d) => (Math.abs(d.r) > 0.55 ? "#fff" : INK)).text((d) => F[2](d.r));
     V.forEach((v, i) => { svg.append("text").attr("class", "tk").attr("x", lw - 6).attr("y", i * c + c / 2).attr("dy", ".35em").attr("text-anchor", "end").text(clip(v, 16)); svg.append("text").attr("class", "tk").attr("transform", `translate(${lw + i * c + c / 2},${size + 6}) rotate(-35)`).attr("text-anchor", "end").attr("dy", ".7em").text(clip(v, 16)); });
-    note("n-heat", best ? ["Paling erat: ", [best.a + " × " + best.b], " (r = " + F[2](best.r) + ")."] : []);
+    const up = cells.filter((d) => d.i < d.j && isFinite(d.r)), pos = d3.greatest(up.filter((d) => d.r > 0), (d) => d.r), neg = d3.least(up.filter((d) => d.r < 0), (d) => d.r), weak = d3.least(up, (d) => Math.abs(d.r));
+    const t = ["Dari matriks ini (merah = hubungan positif, biru = negatif, makin pekat makin kuat) terlihat bahwa "];
+    if (pos) t.push("hubungan positif paling kuat ada antara ", [disp(pos.a) + " dan " + disp(pos.b)], " (r = " + F[2](pos.r) + ", " + strength(pos.r) + "): saat yang satu naik, yang lain ikut naik. ");
+    if (neg) t.push((pos ? "Hubungan negatif paling kuat" : "hubungan negatif paling kuat") + " ada antara ", [disp(neg.a) + " dan " + disp(neg.b)], " (r = " + F[2](neg.r) + ", " + strength(neg.r) + "): saat yang satu naik, yang lain cenderung turun. ");
+    if (weak && up.length > 2) t.push("Pasangan yang paling tidak berhubungan adalah " + disp(weak.a) + " dan " + disp(weak.b) + " (r = " + F[2](weak.r) + ").");
+    note("n-heat", best ? t : []);
+    SUM.heat = best ? ["Korelasi terkuat antar variabel: ", [disp(best.a) + " dan " + disp(best.b)], " (r = " + F[2](best.r) + ")."] : null;
   }
   function box(rows) {
     const el = $("c-box"), n = sel.bn, c = sel.bc;
@@ -388,7 +466,16 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       svg.append("line").attr("x1", cx).attr("x2", cx + bw).attr("y1", y(md)).attr("y2", y(md)).attr("stroke", INK).attr("stroke-width", 2);
       d.a.filter((v) => v < q1 - 1.5 * iq || v > q3 + 1.5 * iq).forEach((v) => svg.append("circle").attr("cx", cx + bw / 2).attr("cy", y(v)).attr("r", 3).attr("fill", "#fff").attr("stroke", cl)); });
     const out = g.reduce((s, d) => { const q1 = d3.quantileSorted(d.a, 0.25), q3 = d3.quantileSorted(d.a, 0.75), iq = q3 - q1; return s + d.a.filter((v) => v < q1 - 1.5 * iq || v > q3 + 1.5 * iq).length; }, 0);
-    note("n-box", [[String(out)], " outlier terdeteksi (di luar 1,5 × IQR)."]);
+    const st = g.map((d) => { const q1 = d3.quantileSorted(d.a, 0.25), q3 = d3.quantileSorted(d.a, 0.75); return { k: d.k, md: d3.quantileSorted(d.a, 0.5), iq: q3 - q1, q1, q3 }; });
+    const mh = d3.greatest(st, (d) => d.md), ml = d3.least(st, (d) => d.md), wi = d3.greatest(st, (d) => d.iq), na = d3.least(st, (d) => d.iq), dn = disp(n);
+    const t = ["Dari grafik ini terlihat bahwa nilai tengah (median) ", [dn], " tertinggi ada di ", [c + " " + mh.k], " (" + fv(n, mh.md) + ")"];
+    if (st.length > 1) t.push(" dan terendah di ", [c + " " + ml.k], " (" + fv(n, ml.md) + "). Kotak paling panjang, artinya nilai paling beragam, ada di ", [c + " " + wi.k], " (rentang tengah " + fv(n, wi.q1) + " sampai " + fv(n, wi.q3) + "), sedangkan yang paling seragam ada di " + na.k + ".");
+    else t.push(".");
+    if (out) { const ex = d3.greatest(rows.filter((r) => r[n] != null && r[c] != null && g.some((d) => d.k === r[c])).map((r) => { const s0 = st.find((d) => d.k === r[c]); const lim = r[n] > s0.q3 ? (r[n] - s0.q3) / (s0.iq || 1) : r[n] < s0.q1 ? (s0.q1 - r[n]) / (s0.iq || 1) : 0; return { r, lim, hi: r[n] > s0.q3 }; }), (o) => o.lim);
+      t.push(" Ada ", [String(out) + " outlier"], " (titik di luar garis, nilainya jauh dari kelompoknya)" + (ex && DS.label ? ", yang paling mencolok adalah " + who(ex.r) + " dengan " + dn + " " + fv(n, ex.r[n]) + (ex.hi ? ", jauh lebih tinggi" : ", jauh lebih rendah") + " dari kelompok " + c + " " + ex.r[c] : "") + "."); }
+    else t.push(" Tidak ada outlier, semua nilai masih wajar di dalam kelompoknya.");
+    if (catMeans(rows, n, c).length > 12) t.push(" Grafik menampilkan 12 kategori pertama.");
+    note("n-box", t);
   }
   function comp(rows) {
     const el = $("c-comp"), c = sel.pc;
@@ -401,7 +488,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     data.forEach(([k, v], i) => { const yy = y(k), bh = y.bandwidth(); svg.append("text").attr("class", "tk").attr("x", m.l - 8).attr("y", yy + bh / 2).attr("dy", ".35em").attr("text-anchor", "end").text(clip(String(k), 22));
       svg.append("rect").attr("x", m.l).attr("y", yy).attr("height", bh).attr("width", x(v) - m.l).attr("rx", 3).attr("fill", data.length <= 6 ? PAL[i] : BLUE);
       svg.append("text").attr("class", "lb").attr("x", x(v) + 5).attr("y", yy + bh / 2).attr("dy", ".35em").text(F[0](v) + " (" + F[0]((v / tot) * 100) + "%)"); });
-    note("n-comp", ["Terbanyak: ", [String(data[0][0])], " (" + F[0]((data[0][1] / tot) * 100) + "%)."]);
+    const full = d3.rollups(rows.filter((r) => r[c] != null), (v) => v.length, (r) => r[c]).sort((p1, p2) => p2[1] - p1[1]), f0 = full[0], fl = full[full.length - 1];
+    const t = ["Dari grafik ini terlihat bahwa " + c + " paling banyak adalah ", [String(f0[0])], ", yaitu " + F[0](f0[1]) + " data (", [pct(f0[1], tot)], ")" + (f0[1] / tot > 0.5 ? ", lebih dari separuh seluruh data" : "")];
+    if (full.length === 2) t.push(", sedangkan " + full[1][0] + " sebanyak " + F[0](full[1][1]) + " data (" + pct(full[1][1], tot) + "). Perbandingannya " + pct(f0[1], tot) + " : " + pct(full[1][1], tot) + ".");
+    else if (full.length > 2) t.push(", disusul ", [String(full[1][0])], " (" + F[0](full[1][1]) + " data, " + pct(full[1][1], tot) + "). Kelompok paling sedikit adalah " + fl[0] + " dengan " + F[0](fl[1]) + " data (" + pct(fl[1], tot) + "). Dua kelompok teratas mencakup " + pct(f0[1] + full[1][1], tot) + " data.");
+    else t.push(".");
+    note("n-comp", t);
+    SUM.comp = ["Komposisi " + c + ": terbanyak ", [String(f0[0])], " (" + pct(f0[1], tot) + ")."];
   }
   function rank(rows) {
     const tb = $("t-rank"), k = sel.rk, up = $("rk-dir").dataset.dir !== "asc";
@@ -410,41 +503,53 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     const lab = DS.label || DS.cat[0];
     $("rk-l").textContent = lab || "Baris";
     tb.replaceChildren(...s.map((r, i) => H("tr", null, [H("td", null, [String(i + 1)]), H("td", null, [lab ? String(r[lab] ?? "—") : "Baris " + (DS.rows.indexOf(r) + 1)]), H("td", { cls: "n" }, [nf(r[k])])])));
+    if (!s.length) return note("n-rank", []);
+    const dk = disp(k), top3 = s.slice(0, 3).map((r) => who(r) + " dengan " + fv(k, r[k])), reg = regionCat() || (DS.label ? DS.cat.find((c) => c !== lab) : null);
+    const t = ["Dari tabel ini terlihat bahwa " + (s.length >= 3 ? "tiga " : "") + unitNoun() + " dengan " + dk + " " + (up ? "tertinggi" : "terendah") + " adalah ", [listJoin(top3)], "."]; if (!DS.label) t[0] = "Dari tabel ini terlihat bahwa nilai " + dk + " " + (up ? "tertinggi" : "terendah") + " ada di ";
+    if (reg && s.length >= 5) { const dom = d3.rollups(s.filter((r) => r[reg] != null), (v) => v.length, (r) => r[reg]).sort((p1, p2) => p2[1] - p1[1])[0]; if (dom && dom[1] >= 3) t.push(" Sebanyak ", [dom[1] + " dari " + s.length], " " + unitNoun() + " di daftar ini berasal dari " + reg + " " + dom[0] + "."); }
+    note("n-rank", t);
   }
   function desc(rows) {
     const tb = $("t-desc");
+    const cv = DS.num.map((c) => { const a = vals(rows, c), m = mean(a); return { c, cv: a.length > 1 && m > 0 && d3.min(a) >= 0 ? (sd(a) / m) * 100 : NaN, s: a.length > 2 ? skewKurt(a)[0] : 0 }; }).filter((d) => isFinite(d.cv));
+    if (cv.length >= 2) { const hi = d3.greatest(cv, (d) => d.cv), lo = d3.least(cv, (d) => d.cv), right = DS.num.filter((c) => { const a = vals(rows, c); return a.length > 2 && skewKurt(a)[0] >= 0.5; }).map(disp);
+      note("n-desc", ["Dari tabel ini terlihat bahwa variabel yang paling beragam dibanding rata-ratanya adalah ", [disp(hi.c)], " (simpangan baku " + F[0](hi.cv) + "% dari rata-rata), sedangkan yang paling stabil adalah ", [disp(lo.c)], " (" + F[0](lo.cv) + "%)." + (right.length ? " Variabel yang miring ke kanan (skewness ≥ 0,5): " + listJoin(right) + "; untuk variabel ini median lebih mewakili daripada rata-rata." : " Tidak ada variabel yang miring kuat; rata-rata cukup mewakili.")]); }
+    else note("n-desc", []);
     tb.replaceChildren(...DS.num.map((c) => { const a = vals(rows, c).sort(d3.ascending); if (a.length < 2) return H("tr", null, [H("td", null, [c]), H("td", { colspan: 7 }, ["—"])]); const [s] = skewKurt(a); return H("tr", null, [H("td", null, [c]), ...[a.length, mean(a), d3.quantileSorted(a, 0.5), sd(a), a[0], a[a.length - 1]].map((v, i) => H("td", { cls: "n" }, [i === 0 ? F[0](v) : nf(v)])), H("td", { cls: "n" }, [F[2](s)])]); }));
   }
   function tests(rows) {
-    const out = $("tests"); out.replaceChildren();
+    const out = $("tests"); out.replaceChildren(); let nsig = 0, ntest = 0; const sigList = [];
     const card = (name, method, sig, big, text) => out.append(H("div", { cls: "test" }, [H("div", { cls: "th" }, [H("span", null, [name]), H("span", { cls: "pill " + (sig ? "y" : "n") }, [sig ? "Signifikan" : "Tidak signifikan"])]), H("p", { cls: "tm" }, [method]), H("p", { cls: "tv" }, [big]), H("p", { cls: "tt" }, [text])]));
     // 1. normalitas
     const a = vals(rows, sel.h);
     if (a.length > 7) { const [s, k] = skewKurt(a), jb = (a.length / 6) * (s * s + ((k - 3) ** 2) / 4), p = 1 - jStat.chisquare.cdf(jb, 2);
-      card("Normalitas · " + sel.h, "Jarque–Bera, α = 0,05", p < 0.05, "JB = " + nf(jb) + " · p " + fp(p), p < 0.05 ? "Data tidak berdistribusi normal." : "Data dapat dianggap normal."); }
+      card("Normalitas · " + sel.h, "Jarque–Bera, α = 0,05", p < 0.05, "JB = " + nf(jb) + " · p " + fp(p), p < 0.05 ? "Karena p < 0,05, H0 ditolak: data " + disp(sel.h) + " tidak berdistribusi normal. Untuk variabel ini, median dan uji nonparametrik lebih tepat dipakai." : "Karena p ≥ 0,05, H0 tidak ditolak: data " + disp(sel.h) + " dapat dianggap berdistribusi normal, sehingga uji parametrik seperti uji t dan ANOVA layak dipakai."); nsig += p < 0.05; ntest++; if (p < 0.05) sigList.push(disp(sel.h) + " tidak normal"); }
     // 2. korelasi
     const P = pairs(rows, sel.sx, sel.sy);
     if (P.length > 3 && sel.sx !== sel.sy) { const r = pearson(P.map((q) => q[sel.sx]), P.map((q) => q[sel.sy])), n = P.length, t = r * Math.sqrt((n - 2) / (1 - r * r)), p = 2 * (1 - jStat.studentt.cdf(Math.abs(t), n - 2));
-      card("Korelasi · " + sel.sx + " × " + sel.sy, "Pearson, H0: ρ = 0", p < 0.05, "r = " + F[3](r) + " · p " + fp(p), p < 0.05 ? "Ada hubungan linear " + (r < 0 ? "negatif " : "positif ") + strength(r) + "." : "Tidak ada hubungan linear yang nyata."); }
+      card("Korelasi · " + sel.sx + " × " + sel.sy, "Pearson, H0: ρ = 0", p < 0.05, "r = " + F[3](r) + " · p " + fp(p), p < 0.05 ? "Karena p < 0,05, hubungan " + disp(sel.sx) + " dan " + disp(sel.sy) + " signifikan secara statistik. " + (Math.abs(r) < 0.2 ? "Namun hubungannya " + (r < 0 ? "negatif " : "positif ") + "sangat lemah: signifikan karena jumlah datanya banyak, tetapi dalam praktik kaitannya kecil." : "Hubungannya " + (r < 0 ? "negatif " : "positif ") + strength(r) + ": makin tinggi " + disp(sel.sx) + ", makin " + (r > 0 ? "tinggi" : "rendah") + " " + disp(sel.sy) + ".") : "Karena p ≥ 0,05, tidak ada bukti hubungan linear antara " + disp(sel.sx) + " dan " + disp(sel.sy) + "."); nsig += p < 0.05; ntest++; if (p < 0.05) sigList.push("korelasi " + disp(sel.sx) + "–" + disp(sel.sy)); }
     // 3. beda rata-rata
     if (sel.bc) { const g = catMeans(rows, sel.bn, sel.bc).filter((d) => d.n >= 2);
       if (g.length === 2) { const [A, B] = g, va = A.s ** 2 / A.n, vb = B.s ** 2 / B.n, t = (A.m - B.m) / Math.sqrt(va + vb), df = (va + vb) ** 2 / (va ** 2 / (A.n - 1) + vb ** 2 / (B.n - 1)), p = 2 * (1 - jStat.studentt.cdf(Math.abs(t), df));
-        card("Uji t · " + sel.bn + " per " + sel.bc, "Welch t-test, H0: μ1 = μ2", p < 0.05, "t = " + F[2](t) + " · p " + fp(p), p < 0.05 ? `Rata-rata ${A.k} (${nf(A.m)}) dan ${B.k} (${nf(B.m)}) berbeda nyata.` : "Rata-rata kedua kelompok tidak berbeda nyata."); }
+        card("Uji t · " + sel.bn + " per " + sel.bc, "Welch t-test, H0: μ1 = μ2", p < 0.05, "t = " + F[2](t) + " · p " + fp(p), p < 0.05 ? `Karena p < 0,05, rata-rata ${disp(sel.bn)} di ${A.k} (${fv(sel.bn, A.m)}) dan ${B.k} (${fv(sel.bn, B.m)}) berbeda nyata; ${A.m > B.m ? A.k : B.k} lebih tinggi ${fv(sel.bn, Math.abs(A.m - B.m))}.` : `Karena p ≥ 0,05, rata-rata ${disp(sel.bn)} di ${A.k} (${fv(sel.bn, A.m)}) dan ${B.k} (${fv(sel.bn, B.m)}) tidak berbeda nyata; selisihnya bisa terjadi karena kebetulan.`); nsig += p < 0.05; ntest++; if (p < 0.05) sigList.push("beda " + disp(sel.bn) + " per " + sel.bc); }
       else if (g.length > 2) { const all = g.flatMap((d) => d.a), N = all.length, k = g.length, gm = mean(all), ssb = d3.sum(g, (d) => d.n * (d.m - gm) ** 2), ssw = d3.sum(g, (d) => d3.sum(d.a, (v) => (v - d.m) ** 2)), Fv = ssb / (k - 1) / (ssw / (N - k)), p = 1 - jStat.centralF.cdf(Fv, k - 1, N - k);
-        card("ANOVA · " + sel.bn + " per " + sel.bc, "One-way ANOVA, H0: semua rata-rata sama", p < 0.05, "F = " + nf(Fv) + " · p " + fp(p), p < 0.05 ? `Rata-rata berbeda antar ${sel.bc}; ${sel.bc} menjelaskan ${F[0]((ssb / (ssb + ssw)) * 100)}% variasi.` : "Rata-rata antar kelompok tidak berbeda nyata."); } }
+        card("ANOVA · " + sel.bn + " per " + sel.bc, "One-way ANOVA, H0: semua rata-rata sama", p < 0.05, "F = " + nf(Fv) + " · p " + fp(p), (() => { const hiG = d3.greatest(g, (d) => d.m), loG = d3.least(g, (d) => d.m); return p < 0.05 ? `Karena p < 0,05, rata-rata ${disp(sel.bn)} berbeda nyata antar ${sel.bc}, paling tinggi di ${hiG.k} (${fv(sel.bn, hiG.m)}) dan paling rendah di ${loG.k} (${fv(sel.bn, loG.m)}). Perbedaan ${sel.bc} menjelaskan sekitar ${F[0]((ssb / (ssb + ssw)) * 100)}% variasi ${disp(sel.bn)} (eta²).` : `Karena p ≥ 0,05, rata-rata ${disp(sel.bn)} antar ${sel.bc} tidak berbeda nyata.`; })()); nsig += p < 0.05; ntest++; if (p < 0.05) sigList.push("beda " + disp(sel.bn) + " antar " + sel.bc); } }
     // 4. chi-square
     if (sel.c1 && sel.c2 && sel.c1 !== sel.c2) { const R = rows.filter((r) => r[sel.c1] != null && r[sel.c2] != null), r1 = levelsOf(R, sel.c1), r2 = levelsOf(R, sel.c2);
       if (r1.length >= 2 && r2.length >= 2 && r1.length <= 40 && r2.length <= 40) { const N = R.length, obs = r1.map((a) => r2.map((b) => R.filter((r) => r[sel.c1] === a && r[sel.c2] === b).length)), rs = obs.map((r) => d3.sum(r)), cs = r2.map((_, j) => d3.sum(obs, (r) => r[j]));
         let x2 = 0, minE = Infinity; obs.forEach((row, i) => row.forEach((o, j) => { const e = (rs[i] * cs[j]) / N; minE = Math.min(minE, e); if (e > 0) x2 += (o - e) ** 2 / e; }));
         const df = (r1.length - 1) * (r2.length - 1), p = 1 - jStat.chisquare.cdf(x2, df), V = Math.sqrt(x2 / (N * (Math.min(r1.length, r2.length) - 1)));
-        card("Chi-square · " + sel.c1 + " × " + sel.c2, "Uji independensi, H0: tidak berasosiasi", p < 0.05, "χ² = " + nf(x2) + " · p " + fp(p), (p < 0.05 ? "Ada asosiasi " + (V < 0.1 ? "sangat lemah" : V < 0.3 ? "lemah" : V < 0.5 ? "sedang" : "kuat") + " (Cramér's V = " + F[2](V) + ")." : "Tidak ada asosiasi yang nyata.") + (minE < 5 ? " Catatan: ada frekuensi harapan < 5." : "")); } }
+        card("Chi-square · " + sel.c1 + " × " + sel.c2, "Uji independensi, H0: tidak berasosiasi", p < 0.05, "χ² = " + nf(x2) + " · p " + fp(p), (p < 0.05 ? "Karena p < 0,05, " + sel.c1 + " dan " + sel.c2 + " saling berkaitan: sebaran " + sel.c2 + " berbeda di tiap " + sel.c1 + ". Kekuatan kaitannya " + (V < 0.1 ? "sangat lemah" : V < 0.3 ? "lemah" : V < 0.5 ? "sedang" : "kuat") + " (Cramér's V = " + F[2](V) + ")." : "Karena p ≥ 0,05, " + sel.c1 + " dan " + sel.c2 + " tidak saling berkaitan secara nyata.") + (minE < 5 ? " Catatan: ada sel dengan frekuensi harapan < 5, jadi hasil ini perlu dibaca hati-hati." : "")); nsig += p < 0.05; ntest++; if (p < 0.05) sigList.push("kaitan " + sel.c1 + "–" + sel.c2); } }
     if (!out.children.length) out.append(H("p", { cls: "empty" }, ["Belum cukup data untuk uji statistik."]));
+    SUM.test = ntest ? [[nsig + " dari " + ntest], " uji statistik signifikan (p < 0,05)" + (sigList.length ? ": " + listJoin(sigList) + "." : ".")] : null;
   }
   function render() {
     if (!DS) return;
     const rows = rowsF();
     $("fcount").textContent = rows.length === DS.rows.length ? "" : F[0](rows.length) + " baris terfilter";
+    for (const k in SUM) delete SUM[k];
     [kpis, hist, bars, scatter, heat, box, comp, rank, desc, tests].forEach((f) => { try { f(rows); } catch (e) { console.error(f.name, e); } });
+    try { summary(); glossary(); } catch (e) { console.error(e); }
   }
 
   // ---------- upload ----------
@@ -469,6 +574,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     ["filters", "kpis", "tests", "t-rank", "t-desc", "l-sc"].forEach((id) => $(id).replaceChildren());
     document.querySelectorAll(".chart").forEach((c) => c.replaceChildren());
     document.querySelectorAll(".note").forEach((c) => c.replaceChildren());
+    $("sum").replaceChildren(); $("gloss").replaceChildren(); $("gloss").hidden = true;
     $("dash").hidden = true; $("start").hidden = false;
   }
   $("clear").addEventListener("click", clearData);
