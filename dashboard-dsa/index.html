@@ -232,7 +232,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     const n = body.length, cols = [];
     head.forEach((h, i) => {
       const raw = body.map((r) => r[i]), nums = raw.map(toNum), filled = nums.filter((v) => v !== null);
-      if (!filled.length) return;
+      if (!filled.length || filled.length < Math.max(3, n * 0.3)) return; // kolom catatan/hampir kosong dilewati
       const okNum = filled.filter((v) => !isNaN(v)).length / filled.length;
       const uniq = new Set(raw.map((v) => (v == null ? "" : String(v).trim())).filter((v) => !MISSING.has(v.toLowerCase())));
       const ints = filled.filter((v) => !isNaN(v));
@@ -555,12 +555,26 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   // ---------- upload ----------
   function showErr(m) { const e = $("err"); e.textContent = m; e.hidden = !m; }
   function loadSheet(name) { const aoa = XLSX.utils.sheet_to_json(WB.Sheets[name], { header: 1, raw: true, defval: null }); setData(fromAoa(aoa, WB._fname + (WB.SheetNames.length > 1 ? " · " + name : ""))); }
+  // pilih sheet yang paling mirip tabel data utama (bukan sheet perhitungan/bantu/grafik)
+  function sheetScore(name) {
+    try {
+      const aoa = XLSX.utils.sheet_to_json(WB.Sheets[name], { header: 1, raw: true, defval: null });
+      const ds = fromAoa(aoa, name); if (!ds.num.length || ds.rows.length < 3) return -1;
+      let cells = 0, filled = 0; ds.rows.forEach((r) => ds.cols.forEach((c) => { cells++; if (r[c.name] != null) filled++; }));
+      const dens = cells ? filled / cells : 0;
+      let sc = ds.rows.length * dens * dens * (ds.num.length + 2 * ds.cat.length + (ds.label ? 3 : 0));
+      if (/^(data|dataset|data ?(asli|bersih|utama|mentah)|raw|clean)/i.test(name.trim())) sc *= 2;
+      if (/(bantu|helper|perhitungan|hitung|grafik|chart|uji|petunjuk|keterangan|readme|qq|pivot|ringkasan|summary)/i.test(name)) sc *= 0.3;
+      return sc;
+    } catch (e) { return -1; }
+  }
+  function bestSheet(wb) { const sc = wb.SheetNames.map((n) => [n, sheetScore(n)]); console.log("skor sheet", JSON.stringify(sc)); return sc.sort((a, b) => b[1] - a[1])[0][0]; }
   function readFile(f) {
     const rd = new FileReader();
     rd.onload = () => { try {
       WB = XLSX.read(new Uint8Array(rd.result), { type: "array", raw: false, cellDates: false }); WB._fname = f.name.replace(/\.(xlsx|xlsm|xls|csv|ods)$/i, "");
-      const s = $("sheet"), best = WB.SheetNames.slice().sort((a, b) => (XLSX.utils.sheet_to_json(WB.Sheets[b], { header: 1 }).length - XLSX.utils.sheet_to_json(WB.Sheets[a], { header: 1 }).length))[0];
-      fillSelect(s, WB.SheetNames, best); s.hidden = WB.SheetNames.length < 2; s.onchange = () => loadSheet(s.value);
+      const s = $("sheet"), best = bestSheet(WB);
+      fillSelect(s, WB.SheetNames, best); Array.from(s.options).forEach((o) => (o.textContent = "Sheet: " + o.value)); s.hidden = WB.SheetNames.length < 2; s.onchange = () => loadSheet(s.value);
       loadSheet(best);
     } catch (e) { console.error(e); showErr("File tidak bisa dibaca: " + e.message); } };
     rd.readAsArrayBuffer(f);
